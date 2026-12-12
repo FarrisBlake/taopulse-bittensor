@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TaoPulse — Bittensor Subnet Health Monitor</title>
+<meta name="description" content="Live monitoring and analytics for every Bittensor subnet: alpha price, emissions, liquidity, concentration, deregistration risk and anomaly flags. Read-only, no wallet, no API key.">
+<style>
+:root{--bg:#0b0e14;--card:#131824;--line:#232b3d;--tx:#e8ecf4;--mut:#8b96ad;--acc:#f5b544;--grn:#3ddc97;--red:#ff6b6b;--blu:#5aa9ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+a{color:var(--blu);text-decoration:none}a:hover{text-decoration:underline}
+header{padding:28px 24px 8px;max-width:1280px;margin:auto}
+h1{margin:0;font-size:30px}h1 .tau{color:var(--acc)}
+.sub{color:var(--mut);max-width:820px}
+.wrap{max-width:1280px;margin:auto;padding:12px 24px 40px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:16px 0}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.kpi b{display:block;font-size:22px}.kpi span{color:var(--mut);font-size:13px}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:14px 0}
+input,select,button{background:var(--card);color:var(--tx);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font:inherit}
+button{cursor:pointer}button:hover{border-color:var(--acc)}
+#status{color:var(--mut);font-size:13px}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+th,td{padding:9px 10px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th{cursor:pointer;color:var(--mut);font-size:12.5px;text-transform:uppercase;letter-spacing:.04em;user-select:none}
+th:first-child,td:first-child,th:nth-child(2),td:nth-child(2){text-align:left}
+tbody tr{cursor:pointer}tbody tr:hover{background:#182034}
+.pos{color:var(--grn)}.neg{color:var(--red)}
+.badge{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;border:1px solid var(--line)}
+.risk-low{color:var(--grn)}.risk-medium,.risk-moderate{color:var(--acc)}.risk-high,.risk-critical{color:var(--red)}
+.health{font-weight:700}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin:16px 0}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.panel h3{margin:0 0 10px;font-size:16px}.panel ul{margin:0;padding-left:18px}.panel li{margin:5px 0}
+#detail{display:none;margin:16px 0}
+#detail .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px 24px}
+#detail dt{color:var(--mut);font-size:12.5px}#detail dd{margin:0 0 8px;font-weight:600;word-break:break-all}
+footer{color:var(--mut);font-size:13px;max-width:1280px;margin:auto;padding:0 24px 36px}
+@media(max-width:760px){.hideS{display:none}h1{font-size:24px}}
+</style></head><body>
+<header>
+<h1><span class="tau">τ</span> TaoPulse — Bittensor Subnet Health Monitor</h1>
+<p class="sub">Real-time visibility into every Bittensor subnet: alpha price, emission share, pool liquidity,
+holder concentration, deregistration risk and consensus/economic anomalies — with a transparent health score.
+Read-only: no wallet, no signature, no API key. Built for the 2026 Bittensor Global Hackathon, Track 2 (Tools &amp; Infrastructure).</p>
+</header>
+<div class="wrap">
+<div class="kpis" id="kpis"></div>
+<div class="bar">
+<input id="q" type="search" placeholder="Search subnet name or netuid…" size="28">
+<select id="risk"><option value="">All dereg risks</option><option>low</option><option>medium</option><option>high</option></select>
+<select id="sortPreset">
+<option value="emission_percent">Sort: emission share</option>
+<option value="market_cap">Sort: market cap</option>
+<option value="price_evolution_h_24">Sort: 24h movers</option>
+<option value="volume_24h">Sort: 24h volume</option>
+<option value="health">Sort: health score</option>
+</select>
+<button id="refresh">↻ Refresh</button>
+<label style="color:var(--mut);font-size:13px"><input type="checkbox" id="auto"> auto-refresh 60s</label>
+<button id="csv">Export CSV</button><button id="json">Export JSON</button>
+<span id="status">Loading live subnet data…</span>
+</div>
+
+<section class="panel" id="detail"></section>
+
+<div class="grid" id="anomalies"></div>
+
+<div style="overflow-x:auto"><table id="tbl"><thead><tr>
+<th data-k="id">SN</th><th data-k="name">Subnet</th><th data-k="price">α price (τ)</th><th data-k="usd">α price ($)</th>
+<th data-k="price_evolution_h_24">24h %</th><th data-k="price_evolution_d_7" class="hideS">7d %</th>
+<th data-k="emission_percent">Emission %</th><th data-k="market_cap">Mkt cap (τ)</th>
+<th data-k="root_in_pool" class="hideS">Pool (τ)</th><th data-k="volume_24h" class="hideS">Vol 24h (τ)</th>
+<th data-k="active_miners" class="hideS">Miners</th><th data-k="top10_share" class="hideS">Top10 %</th>
+<th data-k="dereg_risk">Dereg risk</th><th data-k="health">Health</th><th>Compare</th>
+</tr></thead><tbody id="rows"></tbody></table></div>
+
+<section class="panel" style="margin-top:16px"><h3>How the health score works (0–100, fully transparent)</h3>
+<p style="color:var(--mut);margin:0">Five equally-auditable components, each capped: <b>emission share</b> (log-scaled, 25 pts) ·
+<b>liquidity depth</b> — τ needed to move price ±2% (log-scaled, 25 pts) · <b>trading activity</b> — 24h volume / market cap (20 pts) ·
+<b>decentralisation</b> — inverse top-10 holder share (20 pts) · <b>safety</b> — deregistration risk low/medium/high = 10/5/0 pts.
+It is a monitoring heuristic, not investment advice. Click any row for the full subnet breakdown; tick <i>Compare</i> on up to 3 subnets to see them side by side.</p>
+<div id="compare" class="grid" style="margin-bottom:0"></div></section>
+</div>
+<footer>Data: <a href="https://api.taoswap.org/v2/subnets/">Taoswap public API</a> (subnet state, emissions, pools — no key required) ·
+TAO/USD: <a href="https://www.coingecko.com/en/coins/bittensor">CoinGecko</a> public API.
+If the live API is unreachable, TaoPulse falls back to a bundled snapshot and says so in the status line.
+Open source, static site — fork it and host it anywhere.</footer>
+
+<script>
+const $=s=>document.querySelector(s);
+let ALL=[],TAO_USD=null,sortKey='emission_percent',sortDir=-1,compared=new Set(),live=true,capturedAt=null;
+const fmt=(n,d=2)=>n==null||isNaN(n)?'—':Number(n).toLocaleString('en-US',{maximumFractionDigits:d,minimumFractionDigits:d});
+const pct=n=>n==null?'—':`<span class="${n>=0?'pos':'neg'}">${n>=0?'+':''}${fmt(n)}%</span>`;
+function health(r){
+  if(r.id===0)return null;
+  const em=Math.min(25,Math.max(0,(Math.log10((r.emission_percent||0)+0.001)+3)/4*25));
+  const depth=((r.depth_up_2pct||0)+(r.depth_down_2pct||0))/2;
+  const liq=Math.min(25,Math.max(0,(Math.log10(depth+1))/3.5*25));
+  const act=r.market_cap?Math.min(20,(r.volume_24h||0)/r.market_cap*200):0;
+  const dec=r.top10_share==null?10:Math.max(0,(1-r.top10_share)*20);
+  const safe={low:10,medium:5,moderate:5,high:0,critical:0}[r.dereg_risk]??5;
+  return Math.round(em+liq+act+dec+safe);
+}
+function normalize(raw){
+  return raw.map(r=>({...r,
+    dereg_risk:r.dereg_risk??(r.dereg&&r.dereg.risk_level),
+    identity:r.identity||{},
+    usd:TAO_USD&&r.price!=null?r.price*TAO_USD:null,
+  })).map(r=>({...r,health:health(r)}));
+}
+async function load(){
+  $('#status').textContent='Loading live subnet data…';
+  try{
+    const [cg,sw]=await Promise.allSettled([
+      fetch('https://api.coingecko.com/api/v3/simple/price?ids=bittensor&vs_currencies=usd&include_24hr_change=true&include_market_cap=true').then(r=>r.json()),
+      fetch('https://api.taoswap.org/v2/subnets/').then(r=>{if(!r.ok)throw new Error(r.status);return r.json()})
+    ]);
+    if(cg.status==='fulfilled'&&cg.value.bittensor){TAO_USD=cg.value.bittensor.usd;window._tao=cg.value.bittensor;}
+    if(sw.status!=='fulfilled')throw new Error('subnet API unreachable');
+    ALL=normalize(sw.value.results);live=true;capturedAt=new Date();
+  }catch(e){
+    const snap=await fetch('snapshot.json').then(r=>r.json());
+    if(!TAO_USD&&snap.tao){TAO_USD=snap.tao.usd;window._tao=snap.tao;}
+    ALL=normalize(snap.results);live=false;capturedAt=new Date(snap.captured_at);
+  }
+  render();
+}
+function filtered(){
+  const q=$('#q').value.trim().toLowerCase(),risk=$('#risk').value;
+  let rows=ALL.filter(r=>(!q||String(r.id)===q||(r.name||'').toLowerCase().includes(q))&&(!risk||r.dereg_risk===risk));
+  rows.sort((a,b)=>{const x=a[sortKey],y=b[sortKey];
+    if(typeof x==='string')return sortDir*x.localeCompare(y||'');
+    return sortDir*((x??-Infinity)-(y??-Infinity));});
+  return rows;
+}
+function render(){
+  const subs=ALL.filter(r=>r.id!==0);
+  const totMcap=subs.reduce((s,r)=>s+(r.market_cap||0),0);
+  const totVol=subs.reduce((s,r)=>s+(r.volume_24h||0),0);
+  const top=[...subs].sort((a,b)=>(b.emission_percent||0)-(a.emission_percent||0))[0];
+  $('#kpis').innerHTML=[
+    [TAO_USD?'$'+fmt(TAO_USD):'—','TAO price'+(window._tao?` (${window._tao.usd_24h_change>=0?'+':''}${fmt(window._tao.usd_24h_change)}% 24h)`:'')],
+    [subs.length,'active subnets tracked'],
+    [fmt(totMcap,0)+' τ','combined subnet market cap'],
+    [fmt(totVol,0)+' τ','24h alpha trading volume'],
+    [top?`SN${top.id} ${top.name}`:'—',top?`top emission share ${fmt(top.emission_percent)}%`:''],
+  ].map(([b,s])=>`<div class="kpi"><b>${b}</b><span>${s}</span></div>`).join('');
+  $('#status').textContent=(live?'● Live data':'○ Snapshot fallback (live API unreachable)')+
+    ' · updated '+capturedAt.toLocaleString()+' · '+filtered().length+' subnets shown';
+  $('#rows').innerHTML=filtered().map(r=>`<tr data-id="${r.id}">
+    <td>${r.id}</td><td><b>${r.name||'SN'+r.id}</b></td>
+    <td>${r.price==null?'—':fmt(r.price,6)}</td><td>${r.usd==null?'—':'$'+fmt(r.usd,4)}</td>
+    <td>${pct(r.price_evolution_h_24)}</td><td class="hideS">${pct(r.price_evolution_d_7)}</td>
+    <td>${r.emission_percent==null?'—':fmt(r.emission_percent,3)+'%'}</td>
+    <td>${fmt(r.market_cap,0)}</td><td class="hideS">${fmt(r.root_in_pool,0)}</td>
+    <td class="hideS">${fmt(r.volume_24h,1)}</td><td class="hideS">${r.active_miners??'—'}</td>
+    <td class="hideS">${r.top10_share==null?'—':fmt(r.top10_share*100,1)+'%'}</td>
+    <td><span class="badge risk-${r.dereg_risk||''}">${r.dereg_risk||'—'}</span></td>
+    <td class="health" style="color:${r.health==null?'inherit':r.health>=60?'var(--grn)':r.health>=40?'var(--acc)':'var(--red)'}">${r.health??'—'}</td>
+    <td><input type="checkbox" class="cmp" data-id="${r.id}" ${compared.has(r.id)?'checked':''} onclick="event.stopPropagation()"></td></tr>`).join('');
+  document.querySelectorAll('#rows tr').forEach(tr=>tr.onclick=()=>detail(+tr.dataset.id));
+  document.querySelectorAll('.cmp').forEach(c=>c.onchange=()=>{
+    const id=+c.dataset.id;
+    if(c.checked){if(compared.size>=3){c.checked=false;alert('Compare up to 3 subnets');return;}compared.add(id);}
+    else compared.delete(id);
+    renderCompare();});
+  anomalies(subs);renderCompare();
+}
+function anomalies(subs){
+  const li=(arr,f)=>arr.map(r=>`<li><a href="#" onclick="detail(${r.id});return false">SN${r.id} ${r.name||''}</a> — ${f(r)}</li>`).join('')||'<li>None</li>';
+  const movers=[...subs].filter(r=>r.price_evolution_h_24!=null).sort((a,b)=>Math.abs(b.price_evolution_h_24)-Math.abs(a.price_evolution_h_24)).slice(0,5);
+  const emGain=[...subs].filter(r=>r.emission_evolution_d_1!=null).sort((a,b)=>b.emission_evolution_d_1-a.emission_evolution_d_1).slice(0,5);
+  const conc=[...subs].filter(r=>r.top10_share!=null).sort((a,b)=>b.top10_share-a.top10_share).slice(0,5);
+  const risky=subs.filter(r=>['high','critical'].includes(r.dereg_risk)).slice(0,5);
+  const burn=[...subs].filter(r=>(r.emission_miner_burn||0)>20).sort((a,b)=>b.emission_miner_burn-a.emission_miner_burn).slice(0,5);
+  $('#anomalies').innerHTML=`
+   <div class="panel"><h3>⚡ Biggest 24h price moves</h3><ul>${li(movers,r=>pct(r.price_evolution_h_24))}</ul></div>
+   <div class="panel"><h3>📈 Emission share gaining (1d)</h3><ul>${li(emGain,r=>pct(r.emission_evolution_d_1)+' emission change')}</ul></div>
+   <div class="panel"><h3>⚠️ Concentration &amp; risk flags</h3><ul>
+     ${li(conc,r=>'top-10 holders '+fmt(r.top10_share*100,1)+'%')}
+     ${risky.map(r=>`<li><a href="#" onclick="detail(${r.id});return false">SN${r.id} ${r.name||''}</a> — deregistration risk <b class="risk-high">${r.dereg_risk}</b></li>`).join('')}
+     ${burn.map(r=>`<li><a href="#" onclick="detail(${r.id});return false">SN${r.id} ${r.name||''}</a> — miner emission burn ${fmt(r.emission_miner_burn,1)}%</li>`).join('')}
+   </ul></div>`;
+}
+function spark(canvas,data){
+  const c=canvas.getContext('2d'),w=canvas.width,h=canvas.height;
+  if(!data||data.length<2){c.fillStyle='#8b96ad';c.fillText('No 7d series',10,20);return;}
+  const min=Math.min(...data),max=Math.max(...data),rg=(max-min)||1;
+  c.strokeStyle='#f5b544';c.lineWidth=2;c.beginPath();
+  data.forEach((v,i)=>{const x=i/(data.length-1)*(w-8)+4,y=h-6-((v-min)/rg)*(h-12);i?c.lineTo(x,y):c.moveTo(x,y);});
+  c.stroke();
+}
+function detail(id){
+  const r=ALL.find(x=>x.id===id);if(!r)return;
+  const idn=r.identity||{},w=r.emission_weights||{};
+  const links=[['Website',idn.url],['GitHub',idn.github],['Discord',idn.discord],
+    idn.x_id?['X','https://x.com/'+idn.x_id]:null].filter(x=>x&&x[1])
+    .map(([t,u])=>`<a href="${u}" target="_blank" rel="noopener">${t}</a>`).join(' · ');
+  $('#detail').style.display='block';
+  $('#detail').innerHTML=`<h3 style="margin-top:0">SN${r.id} — ${r.name||''} ${r.health!=null?`<span class="badge">health ${r.health}/100</span>`:''}
+    <span class="badge risk-${r.dereg_risk||''}">dereg risk: ${r.dereg_risk||'—'}</span></h3>
+    ${idn.description?`<p style="color:var(--mut)">${idn.description}</p>`:''}
+    <canvas id="spark" width="560" height="90" style="max-width:100%"></canvas>
+    <div style="color:var(--mut);font-size:12.5px">Alpha price, last 7 days (τ)</div>
+    <div class="cols" style="margin-top:12px">
+    ${[['Alpha price',fmt(r.price,6)+' τ'+(r.usd?'  ($'+fmt(r.usd,4)+')':'')],
+       ['24h / 7d / 30d',`${fmt(r.price_evolution_h_24)}% / ${fmt(r.price_evolution_d_7)}% / ${fmt(r.price_evolution_d_30)}%`],
+       ['Emission share',fmt(r.emission_percent,3)+'%'],['Emission value',fmt(r.emission_value,6)+' τ/block'],
+       ['Emission split (owner/val/miner)',w.owner!=null?`${fmt(w.owner*100,1)}% / ${fmt(w.validator*100,1)}% / ${fmt(w.miner*100,1)}%`:'—'],
+       ['Market cap / FDV',fmt(r.market_cap,0)+' τ / '+fmt(r.fdv,0)+' τ'],
+       ['Pool reserves',fmt(r.root_in_pool,0)+' τ · '+fmt(r.alpha_in_pool,0)+' α'],
+       ['Depth ±2%',fmt(r.depth_down_2pct,0)+' τ / '+fmt(r.depth_up_2pct,0)+' τ'],
+       ['24h volume',fmt(r.volume_24h,1)+' τ'],['Active miners / holders',(r.active_miners??'—')+' / '+(r.holders_count??'—')],
+       ['Top-10 holder share',r.top10_share==null?'—':fmt(r.top10_share*100,1)+'%'],
+       ['Nakamoto coefficient',r.nakamoto_coefficient??'—'],
+       ['Tempo / registration cost',(r.tempo??'—')+' blocks / '+fmt(r.registration_cost,4)+' τ'],
+       ['Root proportion',r.root_proportion==null?'—':fmt(r.root_proportion*100,1)+'%'],
+       ['Owner hotkey',r.owner||'—'],['Registered',r.registered_at?new Date(r.registered_at).toLocaleDateString():'—'],
+      ].map(([k,v])=>`<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}
+    </div>${links?`<p>${links}</p>`:''}`;
+  spark($('#spark'),r.sparkline_7d);
+  $('#detail').scrollIntoView({behavior:'smooth',block:'nearest'});
+}
+function renderCompare(){
+  const rows=[...compared].map(id=>ALL.find(r=>r.id===id)).filter(Boolean);
+  $('#compare').innerHTML=rows.map(r=>`<div class="panel"><h3>SN${r.id} ${r.name||''}</h3><ul>
+    <li>Health <b>${r.health??'—'}</b>/100 · dereg risk ${r.dereg_risk||'—'}</li>
+    <li>α ${fmt(r.price,6)} τ (${pct(r.price_evolution_h_24)} 24h)</li>
+    <li>Emission ${fmt(r.emission_percent,3)}% · mkt cap ${fmt(r.market_cap,0)} τ</li>
+    <li>Pool ${fmt(r.root_in_pool,0)} τ · vol ${fmt(r.volume_24h,1)} τ</li>
+    <li>Top-10 ${r.top10_share==null?'—':fmt(r.top10_share*100,1)+'%'} · miners ${r.active_miners??'—'}</li></ul></div>`).join('');
+}
+function download(name,text,type){const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click();}
+$('#csv').onclick=()=>{const cols=['id','name','price','usd','price_evolution_h_24','price_evolution_d_7','emission_percent','market_cap','root_in_pool','volume_24h','active_miners','top10_share','dereg_risk','health'];
+  download('taopulse-subnets.csv',[cols.join(','),...filtered().map(r=>cols.map(c=>JSON.stringify(r[c]??'')).join(','))].join('\n'),'text/csv');};
+$('#json').onclick=()=>download('taopulse-subnets.json',JSON.stringify(filtered(),null,2),'application/json');
+$('#q').oninput=render;$('#risk').onchange=render;
+$('#sortPreset').onchange=e=>{sortKey=e.target.value;sortDir=-1;render();};
+document.querySelectorAll('th[data-k]').forEach(th=>th.onclick=()=>{
+  if(sortKey===th.dataset.k)sortDir*=-1;else{sortKey=th.dataset.k;sortDir=-1;}render();});
+$('#refresh').onclick=load;
+setInterval(()=>{if($('#auto').checked)load();},60000);
+load();
+</script></body></html>
